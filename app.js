@@ -4,6 +4,10 @@
 "use strict";
 
 const tg = window.Telegram && Telegram.WebApp;
+// Inside Telegram the platform is "android", "ios", "tdesktop"...; in a plain browser "unknown".
+// (initData can't be used for this: it is empty when the form is opened from a keyboard
+// button, which is the only launch mode where sendData works.)
+const inTelegram = !!(tg && tg.platform && tg.platform !== "unknown");
 const KIND = { easy: "🏃 Изи", long: "🏃‍♂️ Лонг", club: "👟 Клубная", run: "🏃 Бег",
                strength: "🏋️ Силовая", rest: "😴 Отдых" };
 const $ = (sel) => document.querySelector(sel);
@@ -200,17 +204,15 @@ function payload() {
 }
 function send() {
   if (problems().length) { render(); return; }
-  if (tg && tg.initData) tg.sendData(payload());
+  if (inTelegram) { $("#fallback-send").disabled = true; $("#fallback-send").textContent = "Отправляю…"; tg.sendData(payload()); }
   else console.log(payload());
 }
 function updateSend(ok) {
-  if (tg && tg.MainButton && tg.initData) {
-    tg.MainButton.setText(ok ? "Отправить в Garmin" : "Заполни отмеченное красным");
-    ok ? tg.MainButton.enable() : tg.MainButton.disable();
-  } else {
-    const fb = $("#fallback-send"); fb.hidden = false; fb.disabled = !ok;
-  }
+  // One send button, part of the page, so it works the same in every Telegram client.
+  const fb = $("#fallback-send");
+  fb.hidden = false; fb.disabled = !ok;
+  fb.textContent = ok ? "Отправить в Garmin" : "Заполни отмеченное красным";
 }
 $("#fallback-send").addEventListener("click", send);
-if (tg) { tg.ready(); tg.expand(); tg.MainButton.onClick(send); if (tg.initData) tg.MainButton.show(); }
+if (inTelegram) { tg.ready(); tg.expand(); }
 render();
