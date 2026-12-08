@@ -10,14 +10,21 @@ const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-function decode(hash) {
-  const b64 = hash.replace(/^#/, "").replace(/-/g, "+").replace(/_/g, "/");
+// Telegram appends its own launch data to the fragment ("&tgWebAppData=..."), so the
+// plan travels as a named parameter "p" and is kept for reloads inside the Mini App.
+function planBlob() {
+  const fromUrl = new URLSearchParams(location.hash.slice(1)).get("p");
+  if (fromUrl) { try { sessionStorage.setItem("plan", fromUrl); } catch (e) {} return fromUrl; }
+  try { return sessionStorage.getItem("plan") || ""; } catch (e) { return ""; }
+}
+function decode(blob) {
+  const b64 = blob.replace(/-/g, "+").replace(/_/g, "/");
   const bin = atob(b64 + "===".slice((b64.length + 3) % 4));
   return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
 }
 
 let plan;
-try { plan = decode(location.hash); } catch (e) {
+try { plan = decode(planBlob()); } catch (e) {
   $("#app").innerHTML = '<p class="hint">Нет данных. Открой форму кнопкой из бота.</p>';
   throw e;
 }
