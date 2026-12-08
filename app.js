@@ -202,10 +202,34 @@ function payload() {
     e: exs.map((e) => ({ g: e.g, s: e.s, r: e.r, sec: e.sec, kg: e.kg, rest: e.rest, on: e.on })),
   });
 }
+// --- diagnostics (temporary): shows what the page sees; does not change behaviour ----
+const diagLog = [];
+function diag(msg) {
+  diagLog.push(msg);
+  let el = $("#diag");
+  if (!el) { el = document.createElement("pre"); el.id = "diag"; document.body.appendChild(el); }
+  const keys = Object.keys(Object.fromEntries(new URLSearchParams(location.hash.slice(1))));
+  el.textContent = [
+    `platform=${tg && tg.platform} version=${tg && tg.version} inTelegram=${inTelegram}`,
+    `bridge: proxy=${window.TelegramWebviewProxy !== undefined} notify=${!!(window.external && "notify" in window.external)} iframe=${window.parent !== window}`,
+    `hash keys: ${keys.join(",") || "-"}`,
+    ...diagLog,
+  ].join("\n");
+}
+
 function send() {
-  if (problems().length) { render(); return; }
-  if (inTelegram) { $("#fallback-send").disabled = true; $("#fallback-send").textContent = "Отправляю…"; tg.sendData(payload()); }
-  else console.log(payload());
+  const p = problems();
+  diag(`tap: problems=${p.length}`);
+  if (p.length) { render(); return; }
+  const data = payload();
+  if (inTelegram) {
+    $("#fallback-send").disabled = true; $("#fallback-send").textContent = "Отправляю…";
+    try { tg.sendData(data); diag(`sendData called, ${data.length} bytes; waiting for Telegram to close the form`); }
+    catch (e) { diag(`sendData ERROR: ${e && e.message}`); }
+  } else {
+    diag("not in Telegram -> sendData NOT called");
+    console.log(data);
+  }
 }
 function updateSend(ok) {
   // One send button, part of the page, so it works the same in every Telegram client.
@@ -215,4 +239,5 @@ function updateSend(ok) {
 }
 $("#fallback-send").addEventListener("click", send);
 if (inTelegram) { tg.ready(); tg.expand(); }
+diag("loaded");
 render();
