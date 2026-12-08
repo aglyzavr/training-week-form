@@ -202,10 +202,12 @@ function payload() {
     e: exs.map((e) => ({ g: e.g, s: e.s, r: e.r, sec: e.sec, kg: e.kg, rest: e.rest, on: e.on })),
   });
 }
-// --- diagnostics (temporary): shows what the page sees; does not change behaviour ----
+// --- diagnostics: shown only when the link has &debug=1; does not change behaviour ----
+const DEBUG = new URLSearchParams(location.search).get("debug") === "1";
 const diagLog = [];
 function diag(msg) {
   diagLog.push(msg);
+  if (!DEBUG) return;
   let el = $("#diag");
   if (!el) { el = document.createElement("pre"); el.id = "diag"; document.body.appendChild(el); }
   const keys = Object.keys(Object.fromEntries(new URLSearchParams(location.hash.slice(1))));
