@@ -13,7 +13,10 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
 // Telegram appends its own launch data to the fragment ("&tgWebAppData=..."), so the
 // plan travels as a named parameter "p" and is kept for reloads inside the Mini App.
 function planBlob() {
-  const fromUrl = new URLSearchParams(location.hash.slice(1)).get("p");
+  // Telegram clients may replace the URL fragment with their own launch data, so the
+  // bot sends the plan in the query string (?p=); the fragment is still accepted.
+  const fromUrl = new URLSearchParams(location.search).get("p")
+               || new URLSearchParams(location.hash.slice(1)).get("p");
   if (fromUrl) { try { sessionStorage.setItem("plan", fromUrl); } catch (e) {} return fromUrl; }
   try { return sessionStorage.getItem("plan") || ""; } catch (e) { return ""; }
 }
@@ -25,7 +28,11 @@ function decode(blob) {
 
 let plan;
 try { plan = decode(planBlob()); } catch (e) {
-  $("#app").innerHTML = '<p class="hint">Нет данных. Открой форму кнопкой из бота.</p>';
+  $("#app").innerHTML = '<p class="hint">Нет данных. Открой форму кнопкой из бота.</p>' +
+    `<p class="hint">Диагностика: query ${location.search.length} симв., hash ${location.hash.length} симв.` +
+    `${location.hash.includes("tgWebAppData") ? ", есть tgWebAppData" : ""}` +
+    `${location.search.includes("p=") || location.hash.includes("p=") ? ", p= есть" : ", p= нет"}` +
+    `; ${esc(String(e && e.message || e)).slice(0, 80)}</p>`;
   throw e;
 }
 // Working state, initialised from what the bot sent.
