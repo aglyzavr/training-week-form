@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<!-- Only this site and Telegram's own script may load; the page can't send data anywhere else. -->
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self' https://telegram.org; style-src 'self'; connect-src 'self'; img-src 'self' data:; form-action 'none'; base-uri 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Неделя тренировок</title>
+<link rel="stylesheet" href="style.css">
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+</head>
+<body>
+<main id="app"><p class="hint">Загрузка…</p></main>
+
+<div id="picker" class="sheet" hidden>
+  <div class="sheet-head">
+    <input id="search" type="search" placeholder="Поиск по каталогу Garmin (англ.): squat, row, plank…" autocomplete="off">
+    <button id="picker-close" class="link">Закрыть</button>
+  </div>
+  <ul id="results"></ul>
+</div>
+
+<button id="fallback-send" hidden>Отправить в Garmin</button>
+<script src="app.js"></script>
+</body>
+</html>

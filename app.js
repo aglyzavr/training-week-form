@@ -1,0 +1,202 @@
+// Week editor (Telegram Mini App). The plan arrives in the URL after "#", which
+// browsers never send to a server; the result goes back through Telegram.sendData
+// to the bot, which validates it before anything reaches Garmin.
+"use strict";
+
+const tg = window.Telegram && Telegram.WebApp;
+const KIND = { easy: "🏃 Изи", long: "🏃‍♂️ Лонг", club: "👟 Клубная", run: "🏃 Бег",
+               strength: "🏋️ Силовая", rest: "😴 Отдых" };
+const $ = (sel) => document.querySelector(sel);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+function decode(hash) {
+  const b64 = hash.replace(/^#/, "").replace(/-/g, "+").replace(/_/g, "/");
+  const bin = atob(b64 + "===".slice((b64.length + 3) % 4));
+  return JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0))));
+}
+
+let plan;
+try { plan = decode(location.hash); } catch (e) {
+  $("#app").innerHTML = '<p class="hint">Нет данных. Открой форму кнопкой из бота.</p>';
+  throw e;
+}
+// Working state, initialised from what the bot sent.
+const days = plan.d.map((d) => ({
+  o: d.o, c: d.o.length === 1 ? 0 : d.c,
+  it: d.it.map((i) => ({ k: i.k, m: i.b ?? i.a ?? null, a: i.a, b: i.b, on: true })),
+}));
+const exs = plan.e.map((e) => ({ ...e, on: true }));
+
+// ---------------------------------------------------------------------------
+function stepper(path, value, step, min, max) {
+  return `<div class="step">
+    <button data-step="${path}" data-d="${-step}" data-min="${min}" data-max="${max}">−</button>
+    <input inputmode="decimal" data-path="${path}" data-min="${min}" data-max="${max}" value="${value ?? ""}">
+    <button data-step="${path}" data-d="${step}" data-min="${min}" data-max="${max}">+</button></div>`;
+}
+function field(label, path, value, step, min, max) {
+  return `<label class="f">${label}${stepper(path, value, step, min, max)}</label>`;
+}
+
+function strengthOn() { return days.some((d) => d.it.some((i) => i.k === "strength" && i.on)); }
+
+function problems() {
+  const out = [];
+  days.forEach((d) => { if (d.c < 0) out.push(`Выбери день: ${d.o.map((o) => o[1]).join(" / ")}`); });
+  if (strengthOn()) exs.forEach((e, i) => {
+    if (e.on && !e.g) out.push(`Упражнение ${i + 1} «${e.n}»: выбери из каталога Garmin`);
+  });
+  return out;
+}
+
+function render() {
+  const h = [`<h2>Неделя</h2>`];
+  days.forEach((d, di) => {
+    const label = d.c >= 0 ? d.o[d.c][1] : d.o.map((o) => o[1]).join(" / ");
+    h.push(`<div class="card ${d.c < 0 ? "bad" : ""}"><div class="title">${esc(label)}</div>`);
+    if (d.o.length > 1) {
+      h.push(`<div class="seg">${d.o.map((o, oi) =>
+        `<button data-day="${di}" data-opt="${oi}" class="${d.c === oi ? "on" : ""}">${esc(o[1])}</button>`).join("")}</div>`);
+    }
+    d.it.forEach((it, ii) => {
+      const range = it.a && it.b && it.a !== it.b ? ` <span class="hint">(${it.a}-${it.b})</span>` : "";
+      let ctl = "";
+      if (it.k !== "rest" && it.k !== "strength" && it.m !== null)
+        ctl = stepper(`d.${di}.${ii}`, it.m, 5, 5, 300);
+      else if (it.k === "club") ctl = `<span class="hint">до Lap</span>`;
+      const skip = it.k === "rest" ? "" :
+        `<label class="toggle"><input type="checkbox" data-on="d.${di}.${ii}" ${it.on ? "checked" : ""}></label>`;
+      h.push(`<div class="item ${it.on ? "" : "off"}"><span class="k">${KIND[it.k] || it.k}${range}</span>${ctl}${skip}</div>`);
+    });
+    h.push(`</div>`);
+  });
+
+  if (exs.length && days.some((d) => d.it.some((i) => i.k === "strength"))) {
+    h.push(`<h2>Силовая</h2>`);
+    exs.forEach((e, i) => {
+      const timed = e.sec != null;
+      h.push(`<div class="card ${e.on ? "" : "off"} ${e.on && !e.g && strengthOn() ? "bad" : ""}">
+        <div class="row"><div class="title">${i + 1}. ${esc(e.n)}</div>
+          <label class="toggle"><input type="checkbox" data-on="e.${i}" ${e.on ? "checked" : ""}></label></div>
+        <button class="garmin ${e.g ? "" : "missing"}" data-pick="${i}">${e.g ? "Garmin: " + esc(e.g) : "❓ Выбрать упражнение Garmin"}</button>
+        ${e.on ? `<div class="grid">
+          <div class="mode">
+            <button data-mode="reps" data-i="${i}" class="${timed ? "" : "on"}">Повторы</button>
+            <button data-mode="time" data-i="${i}" class="${timed ? "on" : ""}">Время</button></div>
+          ${field("Подходы", `e.${i}.s`, e.s, 1, 1, 10)}
+          ${timed ? field("Секунды", `e.${i}.sec`, e.sec, 5, 5, 600) : field("Повторы", `e.${i}.r`, e.r, 1, 1, 100)}
+          ${field("Вес, кг", `e.${i}.kg`, e.kg, 2, 0, 300)}
+          ${field("Отдых, с", `e.${i}.rest`, e.rest, 15, 0, 600)}
+        </div>` : ""}</div>`);
+    });
+  }
+  const p = problems();
+  h.push(p.length ? `<div id="problems">${p.map(esc).join("<br>")}</div>`
+                  : `<p class="hint">Бег — пульсовая зона 2. После отправки тренировки появятся в календаре Garmin.</p>`);
+  $("#app").innerHTML = h.join("");
+  updateSend(p.length === 0);
+}
+
+// --- state updates -----------------------------------------------------------
+function setPath(path, value) {
+  const [kind, a, b] = path.split(".");
+  if (kind === "d") days[+a].it[+b].m = value;
+  else exs[+a][b] = value;
+}
+function getPath(path) {
+  const [kind, a, b] = path.split(".");
+  return kind === "d" ? days[+a].it[+b].m : exs[+a][b];
+}
+const clamp = (v, el) => Math.min(+el.dataset.max, Math.max(+el.dataset.min, v));
+
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("button"); if (!b) return;
+  if (b.dataset.step) {
+    const v = (+getPath(b.dataset.step) || 0) + +b.dataset.d;
+    setPath(b.dataset.step, clamp(v, b));
+    tg?.HapticFeedback?.selectionChanged();
+  } else if (b.dataset.day) {
+    days[+b.dataset.day].c = +b.dataset.opt;
+  } else if (b.dataset.mode) {
+    const e = exs[+b.dataset.i];
+    if (b.dataset.mode === "time" && e.sec == null) { e.sec = 30; e.r = null; }
+    if (b.dataset.mode === "reps" && e.sec != null) { e.r = 10; e.sec = null; }
+  } else if (b.dataset.pick) {
+    openPicker(+b.dataset.pick); return;
+  } else return;
+  render();
+});
+document.addEventListener("change", (ev) => {
+  const el = ev.target;
+  if (el.dataset.on) {
+    const [kind, a, b] = el.dataset.on.split(".");
+    if (kind === "d") days[+a].it[+b].on = el.checked; else exs[+a].on = el.checked;
+    render();
+  } else if (el.dataset.path) {
+    const v = parseFloat(el.value.replace(",", "."));
+    setPath(el.dataset.path, isNaN(v) ? (el.dataset.path.endsWith(".kg") ? null : +el.dataset.min) : clamp(v, el));
+    render();
+  }
+});
+
+// --- Garmin catalog picker -----------------------------------------------------
+let catalog = null, pickFor = -1;
+async function openPicker(i) {
+  pickFor = i;
+  $("#picker").hidden = false;
+  $("#search").value = "";
+  $("#search").focus();
+  if (!catalog) {
+    $("#results").innerHTML = '<li class="hint">Загружаю каталог…</li>';
+    catalog = await (await fetch("exercises.json")).json();
+  }
+  showResults("");
+}
+function showResults(q) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const ql = words.join(" ");
+  const rank = (n) => { const l = n.toLowerCase();
+    return l === ql ? 0 : l.startsWith(ql) ? 1 : l.split(/[\s-]+/).some((w) => w.startsWith(words[0])) ? 2 : 3; };
+  const hits = (words.length ? catalog.filter((n) => words.every((w) => n.toLowerCase().includes(w)))
+                             : catalog)
+    .map((n) => [rank(n), n.length, n]).sort((a, b) => a[0] - b[0] || a[1] - b[1])
+    .map((x) => x[2]).slice(0, 80);
+  const cur = exs[pickFor].g;
+  $("#results").innerHTML = hits.length
+    ? hits.map((n) => `<li data-name="${esc(n)}" class="${n === cur ? "cur" : ""}">${esc(n)}</li>`).join("")
+    : '<li class="hint">Ничего не нашлось — попробуй другое слово.</li>';
+}
+$("#search").addEventListener("input", (ev) => catalog && showResults(ev.target.value));
+$("#results").addEventListener("click", (ev) => {
+  const li = ev.target.closest("li[data-name]"); if (!li) return;
+  exs[pickFor].g = li.dataset.name;
+  closePicker(); render();
+});
+function closePicker() { $("#picker").hidden = true; pickFor = -1; }
+$("#picker-close").addEventListener("click", closePicker);
+
+// --- send ---------------------------------------------------------------------
+function payload() {
+  return JSON.stringify({
+    v: 1,
+    d: days.map((d) => ({ c: d.c, it: d.it.map((i) => ({ m: i.m, on: i.on })) })),
+    e: exs.map((e) => ({ g: e.g, s: e.s, r: e.r, sec: e.sec, kg: e.kg, rest: e.rest, on: e.on })),
+  });
+}
+function send() {
+  if (problems().length) { render(); return; }
+  if (tg && tg.initData) tg.sendData(payload());
+  else console.log(payload());
+}
+function updateSend(ok) {
+  if (tg && tg.MainButton && tg.initData) {
+    tg.MainButton.setText(ok ? "Отправить в Garmin" : "Заполни отмеченное красным");
+    ok ? tg.MainButton.enable() : tg.MainButton.disable();
+  } else {
+    const fb = $("#fallback-send"); fb.hidden = false; fb.disabled = !ok;
+  }
+}
+$("#fallback-send").addEventListener("click", send);
+if (tg) { tg.ready(); tg.expand(); tg.MainButton.onClick(send); if (tg.initData) tg.MainButton.show(); }
+render();
