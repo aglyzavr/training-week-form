@@ -152,11 +152,30 @@ document.addEventListener("change", (ev) => {
     if (kind === "d") days[+a].it[+b].on = el.checked; else exs[+a].on = el.checked;
     render();
   } else if (el.dataset.path) {
-    const v = parseFloat(el.value.replace(",", "."));
-    setPath(el.dataset.path, isNaN(v) ? (el.dataset.path.endsWith(".kg") ? null : +el.dataset.min) : clamp(v, el));
+    commitInput(el);
     render();
   }
 });
+// Typed values must not depend on "change": on phones it fires only on blur, and in the
+// Telegram WebView (iOS especially) tapping a button does not blur the field, so the
+// send button used to read the old value. Keep state current while typing (no re-render,
+// no clamping, so the caret and keyboard stay put); send() commits every field again.
+function parseInput(el) { return parseFloat(el.value.replace(",", ".")); }
+function commitInput(el) {
+  const v = parseInput(el);
+  setPath(el.dataset.path, isNaN(v) ? (el.dataset.path.endsWith(".kg") ? null : +el.dataset.min) : clamp(v, el));
+}
+document.addEventListener("input", (ev) => {
+  const el = ev.target;
+  if (!el.dataset || !el.dataset.path) return;
+  const v = parseInput(el);
+  if (!isNaN(v)) setPath(el.dataset.path, v);
+});
+function commitAllInputs() {
+  const a = document.activeElement;
+  if (a && a.dataset && a.dataset.path) a.blur();
+  document.querySelectorAll("#app input[data-path]").forEach(commitInput);
+}
 
 // --- Garmin catalog picker -----------------------------------------------------
 let catalog = null, pickFor = -1;
@@ -220,10 +239,13 @@ function diag(msg) {
 }
 
 function send() {
+  commitAllInputs();
   const p = problems();
   diag(`tap: problems=${p.length}`);
   if (p.length) { render(); return; }
   const data = payload();
+  diag("sending: " + exs.filter((e) => e.on).map((e) =>
+    `${e.s}x${e.sec != null ? e.sec + "s" : e.r}${e.kg ? " " + e.kg + "kg" : ""} r${e.rest}`).join(" | "));
   if (inTelegram) {
     $("#fallback-send").disabled = true; $("#fallback-send").textContent = "Отправляю…";
     try { tg.sendData(data); diag(`sendData called, ${data.length} bytes; waiting for Telegram to close the form`); }
