@@ -42,7 +42,8 @@ try { plan = decode(planBlob()); } catch (e) {
 // Working state, initialised from what the bot sent.
 const days = plan.d.map((d) => ({
   o: d.o, c: d.o.length === 1 ? 0 : d.c,
-  it: d.it.map((i) => ({ k: i.k, m: i.b ?? i.a ?? null, a: i.a, b: i.b, on: true })),
+  it: d.it.map((i) => ({ k: i.k, m: i.b ?? i.a ?? null, a: i.a, b: i.b, on: true,
+                         z: Array.isArray(i.z) ? i.z.slice() : [2, 2] })),
 }));
 const exs = plan.e.map((e) => ({ ...e, on: true }));
 
@@ -55,6 +56,25 @@ function stepper(path, value, step, min, max) {
 }
 function field(label, path, value, step, min, max) {
   return `<label class="f">${label}${stepper(path, value, step, min, max)}</label>`;
+}
+
+// Pulse zones: [lo, hi], [2, 2] = zone 2, [1, 2] = zones 1-2 together, [0, 0] = no target.
+const hasZone = (it) => it.k !== "rest" && it.k !== "strength" && it.m !== null;
+const zoneText = (z) => !z[0] ? "без пульса" : z[0] === z[1] ? `Z${z[0]}` : `Z${z[0]}–Z${z[1]}`;
+// Tap a zone next to the selection to add it, an end of a range to drop it, any other to pick it alone.
+function tapZone([lo, hi], n) {
+  if (n === 0 || lo === 0) return [n, n];
+  if (n === lo - 1) return [n, hi];
+  if (n === hi + 1) return [lo, n];
+  if (lo !== hi && n === lo) return [lo + 1, hi];
+  if (lo !== hi && n === hi) return [lo, hi - 1];
+  return [n, n];
+}
+function zoneRow(di, ii, z) {
+  const btn = (n, label) => `<button data-zone="${di}.${ii}" data-z="${n}" class="${
+    n === 0 ? (z[0] === 0 ? "on" : "") : (z[0] <= n && n <= z[1] ? "on" : "")}">${label}</button>`;
+  return `<div class="zones"><span class="hint">Пульс: ${zoneText(z)}</span>
+    <div class="seg">${btn(0, "—")}${[1, 2, 3, 4, 5].map((n) => btn(n, "Z" + n)).join("")}</div></div>`;
 }
 
 function strengthOn() { return days.some((d) => d.it.some((i) => i.k === "strength" && i.on)); }
@@ -86,6 +106,7 @@ function render() {
       const skip = it.k === "rest" ? "" :
         `<label class="toggle"><input type="checkbox" data-on="d.${di}.${ii}" ${it.on ? "checked" : ""}></label>`;
       h.push(`<div class="item ${it.on ? "" : "off"}"><span class="k">${KIND[it.k] || it.k}${range}</span>${ctl}${skip}</div>`);
+      if (it.on && hasZone(it)) h.push(zoneRow(di, ii, it.z));
     });
     h.push(`</div>`);
   });
@@ -111,7 +132,7 @@ function render() {
   }
   const p = problems();
   h.push(p.length ? `<div id="problems">${p.map(esc).join("<br>")}</div>`
-                  : `<p class="hint">Бег — пульсовая зона 2. После отправки тренировки появятся в календаре Garmin.</p>`);
+                  : `<p class="hint">Пульс: нажми соседнюю зону, чтобы взять две подряд (например Z1–Z2); «—» — без пульса. После отправки тренировки появятся в календаре Garmin.</p>`);
   $("#app").innerHTML = h.join("");
   updateSend(p.length === 0);
 }
@@ -133,6 +154,11 @@ document.addEventListener("click", (ev) => {
   if (b.dataset.step) {
     const v = (+getPath(b.dataset.step) || 0) + +b.dataset.d;
     setPath(b.dataset.step, clamp(v, b));
+    tg?.HapticFeedback?.selectionChanged();
+  } else if (b.dataset.zone) {
+    const [a, c] = b.dataset.zone.split(".");
+    const it = days[+a].it[+c];
+    it.z = tapZone(it.z, +b.dataset.z);
     tg?.HapticFeedback?.selectionChanged();
   } else if (b.dataset.day) {
     days[+b.dataset.day].c = +b.dataset.opt;
@@ -217,7 +243,7 @@ $("#picker-close").addEventListener("click", closePicker);
 function payload() {
   return JSON.stringify({
     v: 1,
-    d: days.map((d) => ({ c: d.c, it: d.it.map((i) => ({ m: i.m, on: i.on })) })),
+    d: days.map((d) => ({ c: d.c, it: d.it.map((i) => ({ m: i.m, on: i.on, z: i.z })) })),
     e: exs.map((e) => ({ g: e.g, s: e.s, r: e.r, sec: e.sec, kg: e.kg, rest: e.rest, on: e.on })),
   });
 }
